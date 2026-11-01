@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { saveUrl } from "../../lib/db";
+import { saveUrl, findShortCodeByOriginalUrl } from "../../lib/db";
 
 export const runtime = "nodejs";
 
@@ -60,9 +60,6 @@ export async function POST(request) {
      * 2. URL이 입력되지 않은 경우
      *
      * 클라이언트가 필요한 값을 보내지 않은 상황입니다.
-     *
-     * TODO:
-     * 적절한 HTTP status code로 수정하세요.
      */
     if (!originalUrl) {
       return NextResponse.json(
@@ -82,9 +79,6 @@ export async function POST(request) {
      *
      * 서버가 허용하는 최대 길이보다
      * 긴 URL을 클라이언트가 보낸 상황입니다.
-     *
-     * TODO:
-     * 적절한 HTTP status code로 수정하세요.
      */
     if (originalUrl.length > MAX_URL_LENGTH) {
       return NextResponse.json(
@@ -111,13 +105,6 @@ export async function POST(request) {
     try {
       parsedUrl = new URL(originalUrl);
     } catch {
-
-      /*
-       * 올바른 URL 형식이 아닌 경우
-       *
-       * TODO:
-       * 적절한 HTTP status code로 수정하세요.
-       */
       return NextResponse.json(
         {
           error: {
@@ -137,13 +124,6 @@ export async function POST(request) {
      * http 또는 https만 허용합니다.
      */
     if (!["http:", "https:"].includes(parsedUrl.protocol)) {
-
-      /*
-       * 허용하지 않는 URL을 보낸 경우
-       *
-       * TODO:
-       * 적절한 HTTP status code로 수정하세요.
-       */
       return NextResponse.json(
         {
           error: {
@@ -158,6 +138,53 @@ export async function POST(request) {
 
 
     /*
+     * 5-1. 자기 서비스 URL 단축 방지 (T10)
+     *
+     * 현재 서비스와 동일한 호스트(도메인)의 URL을 단축하려는 요청을 차단합니다.
+     */
+    const requestHost = (
+      request.headers.get("x-forwarded-host") ||
+      request.headers.get("host") ||
+      new URL(request.url).host
+    ).toLowerCase();
+
+    const targetHost = parsedUrl.host.toLowerCase();
+
+    if (requestHost === targetHost) {
+      return NextResponse.json(
+        {
+          error: {
+            code: "CANNOT_SHORTEN_SELF",
+            message: "Cannot shorten URL of this service.",
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+
+    /*
+     * 5-2. 동일 URL 중복 처리 (T05)
+     *
+     * 이미 단축된 URL인 경우 기존 shortCode를 그대로 반환합니다.
+     */
+    const existingShortCode = await findShortCodeByOriginalUrl(originalUrl);
+
+    const baseUrl = new URL(request.url).origin;
+
+    if (existingShortCode) {
+      return NextResponse.json(
+        {
+          shortCode: existingShortCode,
+          shortUrl: `${baseUrl}/${existingShortCode}`,
+          originalUrl,
+        },
+        { status: 200 }
+      );
+    }
+
+
+    /*
      * 6. Short URL 생성
      *
      * 모든 검사를 통과했으므로
@@ -167,14 +194,9 @@ export async function POST(request) {
 
     await saveUrl(shortCode, originalUrl);
 
-    const baseUrl = new URL(request.url).origin;
-
 
     /*
      * URL 생성 성공
-     *
-     * TODO:
-     * 적절한 HTTP status code로 수정하세요.
      */
     return NextResponse.json(
       {
@@ -189,11 +211,6 @@ export async function POST(request) {
 
     /*
      * 7. 서버 내부 오류
-     *
-     * 예상하지 못한 오류가 발생한 경우입니다.
-     *
-     * TODO:
-     * 적절한 HTTP status code로 수정하세요.
      */
     return NextResponse.json(
       {
