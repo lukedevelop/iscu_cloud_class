@@ -63,11 +63,11 @@ Primary DB
 ```text
 Seoul User
     ↓
-[                    ]
+[ Seoul Edge                   ]
     ↓
-[                    ]
+[ Singapre Function                   ]
     ↓
-[                    ]
+[ Singapore Primary DB                   ]
 ```
 
 ### 뉴욕 사용자가 같은 Short URL에 접속하는 경우
@@ -75,11 +75,11 @@ Seoul User
 ```text
 New York User
     ↓
-[                    ]
+[ New York Edge                   ]
     ↓
-[                    ]
+[ Singapore Function                   ]
     ↓
-[                    ]
+[ Singapore Primary DB                   ]
 ```
 
 ### 파리 사용자가 같은 Short URL에 접속하는 경우
@@ -87,11 +87,11 @@ New York User
 ```text
 Paris User
     ↓
-[                    ]
+[ Paris Edge                   ]
     ↓
-[                    ]
+[ Singapore Function                   ]
     ↓
-[                    ]
+[ Singapore Primary DB                   ]
 ```
 
 ### 질문
@@ -100,14 +100,17 @@ Paris User
 
 ```text
 답:
-____________________________________
+- 사용자마다 위치가 달라지는 요소 : User, Edge (각 사용자의 접속 위치인 서울, 뉴욕, 파리)
+- 모든 사용자에게 같은 위치인 요소 : Function, Primary DB (모두 싱가포르)
 ```
 
 뉴욕과 파리 사용자의 응답이 서울 사용자보다 느릴 수 있는 이유는 무엇일까요? 어느 구간이 길어지는지 적어 보세요.
 
 ```text
-답:
-____________________________________
+답: 
+ 뉴욕과 파리는 싱가포르와 지리적으로 멀리 떨어져 있기 때문 입니다.
+ 길어지는 구간: Edge -> Function 구간( New York Edge -> Singapore Function, Paris Edge -> Singapore Function )
+ 대륙과 대양을 건너는 장거리 네트워크 왕복 시간이 늘어납니다.
 ```
 
 ---
@@ -137,9 +140,9 @@ URL 생성은 여전히 Primary에서 처리합니다.
 ```text
 Seoul User
       ↓
-[                    ]
+[ Seoul Edge                   ]
       ↓
-[                    ]
+[ Seoul Function                   ]
       ↓
 Singapore Primary (WRITE)
 ```
@@ -153,11 +156,11 @@ Redirect를 위한 URL Mapping 조회는 가까운 Replica에서 처리할 수 �
 ```text
 New York User
       ↓
-[                    ]
+[ New York Edge                   ]
       ↓
-[                    ]
+[ New York Function                   ]
       ↓
-[                    ]
+[ New Yorkk Replica                   ]
       ↓
 originalUrl 확인
       ↓
@@ -169,11 +172,11 @@ originalUrl 확인
 ```text
 Paris User
       ↓
-[                    ]
+[ Paris Edge                   ]
       ↓
-[                    ]
+[ Paris Function                   ]
       ↓
-[                    ]
+[ Paris Replica                   ]
       ↓
 originalUrl 확인
       ↓
@@ -186,14 +189,16 @@ originalUrl 확인
 
 ```text
 답:
-____________________________________
+Edge -> Function 구간과 Function -> Database 구간 모두 짧아졌습니다.
+모든 요청 처리가 뉴욕 현지에서 완결되므로 싱가포르까지 왕복 하던 장거리 네트워크 구간이 완전히 사라진다.
 ```
 
 만약 Function이 여전히 Singapore에서만 실행된다면, New York Replica를 추가한 효과는 어떻게 될까요? (힌트: Data Locality)
 
 ```text
 답:
-____________________________________
+효과과 거의 없거나 오히려 더 느려질 수 있습니다. Function이 싱가포르에 있다면 New York Edge에서 싱가포르로 갔다가 싱가포르 Function
+에서 다시 뉴욕 Replica를 조회하러 지구를 또 왕복 해야 합니다. Function과 Replica가 같은 지역에 함께 위치하는 Data Locality가 확보되어야 지연 단축 효과가 나타남.
 ```
 
 ---
@@ -234,28 +239,30 @@ New York Replica만 조회하면 어떤 결과가 나올 수 있을까요?
 
 ```text
 답:
-____________________________________
+데이터가 아직 Replica로 복제되지 않았으므로 단축 URL을 찾지 못해 404 Not Found 에러가 발생한다.
 ```
 
 Primary에서 발생한 변경 내용이 Replica에 반영되기까지 생기는 이 시간 차이를 무엇이라고 할까요?
 
 ```text
 답:
-____________________________________
+Replication Lag (복제 지연)
 ```
 
 이 문제를 줄이기 위해 사용할 수 있는 방법을 한 가지 작성하세요.
 
 ```text
 답:
-____________________________________
+Primary Fallback (재조회): Replica에서 조회 결과가 없을 때(Miss/404) Primary Database를 다시 조회하여 원본 URL을 찾도록
+구현한다.
 ```
 
 위에서 작성한 방법에는 어떤 단점(Trade-off)이 있을까요?
 
 ```text
 답:
-____________________________________
+- Primary Fallback을 사용할 경우 : 실제로 존재하지 않는 URL에 대한 잘못된 요청이 올 때마다 매번 Primary DB까지 조회가 전달되어 Primary DB에 불필요한 부하가 집중된다.
+- 동기 복제를 사용할 경우 : 모든 Replica에 복제될 때까지 기다려야 하므로 URL 생성(쓰기) 속도가 크게 느려진다.
 ```
 
 ---
@@ -307,8 +314,10 @@ Promotion 전과 후에 Replica는 각각 몇 개인가요? 새로운 Replica를
 
 ```text
 답:
-____________________________________
-____________________________________
+- Promotion 전: 2개 (Replica A, Replica B)
+- Promotion 후: 1개 (Replica A가 New Primary로 승격되어 Replica B만 남음)
+- 위험: 남은 Replica B 하나마저 장애가 나면 읽기 분산이 불가능해져 New Primary가 과부하로 다운될 수 있으며 고가용성(HA)
+이중화가 깨져 추가 장애 시 Failover를 수행할 수 없게 됩니다.
 ```
 
 ### 글로벌 구조에 적용하기
@@ -325,8 +334,8 @@ Failover가 끝나기 전까지 URL Shortener에서 계속 동작하는 기능�
 
 ```text
 답:
-계속 동작: __________________________
-멈춤:      __________________________
+계속 동작: URL 조회 (Redirect: GET /{shortCode}) - 정상 동작 중인 각 지역 Replica에서 읽기 가능
+멈춤: URL 생성 (POST /api/shorten) - 쓰기(Write)를 담당하는 Primary가 다운되어 새 URL 저장이 불가능
 ```
 
 이번에는 서울 사용자가 Singapore Primary에 장애가 발생하기 직전에 새 Short URL `Zx98Yw`를 만들고 생성 완료 응답을 받았다고 가정합니다.
@@ -349,8 +358,8 @@ Failover 이후 뉴욕 사용자가 `GET /Zx98Yw`를 요청하면 어떤 결과�
 
 ```text
 답:
-____________________________________
-____________________________________
+- 결과: 404 Not Found
+- fallback 가능 여부 및 이유: 찾을 수 없다. 장애 직전 생성된 데이터가 어느 Replica에도 복제되지 못했고 New Primary로 승격된 노드에도 데이터가 없기 때문에 데이터가 완전히 유실(Data Loss)되었기 때문입니다.
 ```
 
 이런 문제가 생기지 않으려면 URL을 생성하는 단계에서 무엇이 달랐어야 할까요? 그렇게 바꾸면 어떤 단점이 생길까요?
@@ -359,8 +368,8 @@ ____________________________________
 
 ```text
 답:
-____________________________________
-____________________________________
+- 달라졌어야 할 점: Primary에만 쓰고 바로 완료 응답을 주는 대신, 최소 하나 이상의 Replica에도 복제가 완료된 것을 확인한 뒤 완료 응답을 반환(반동기/동기 복제)했어야 합니다.
+- 단점(Trade-off): 다른 지역의 Replica로 네트워크 복제가 끝날 때까지 기다려야 하므로 URL 생성 응답 시간(Latency)이 훨씬 느려집니다.
 ```
 
 ---
@@ -370,12 +379,12 @@ ____________________________________
 다음 문장을 완성하세요.
 
 > 글로벌 서비스를 위해 데이터를 여러 지역에 복제하면  
-> 사용자와 가까운 곳에서 데이터를 __________할 수 있지만,  
-> 복제 과정에서 __________이 발생할 수 있음.
+> 사용자와 가까운 곳에서 데이터를 "조회" 할 수 있지만,  
+> 복제 과정에서 "복제 지연" 이 발생할 수 있음.
 
-> Primary에 장애가 발생하면 Replica를 새로운 Primary로 __________하여  
+> Primary에 장애가 발생하면 Replica를 새로운 Primary로 "승격" 하여  
 > 서비스를 계속할 수 있음.  
-> 다만 Primary 장애 직전에 저장되어 아직 복제되지 않은 데이터는 __________될 수 있음.
+> 다만 Primary 장애 직전에 저장되어 아직 복제되지 않은 데이터는 "유실" 될 수 있음.
 
 ---
 
